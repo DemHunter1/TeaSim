@@ -57,6 +57,7 @@
   <div id="invite-bar">
     <span class="pill" style="cursor:default;opacity:0.75">build 9c67f6813c</span>
     <button class="pill" id="copy-link">Copy Invite Link</button>
+    <button class="pill" id="lag-report">Lag diagnostics</button>
     <button class="pill" id="go-full">Fullscreen</button>
   </div>
   <div id="status">
@@ -66,6 +67,7 @@
     <div id="status-text">Loading configuration...</div>
     <div id="status-notice"></div>
   </div>
+  <script src="tea-perf.js?v=1"></script>
   <script src="TEA-Online.js"></script>
   <script>
 // Cap WebGL2 backing buffer pixel density for crisp 60 FPS on HiDPI / 1440p / 4K screens
@@ -76,6 +78,26 @@ const PCK_PARTS = ["TEA-Online.pck.part0", "TEA-Online.pck.part1", "TEA-Online.p
 const BUILD_HASH = "9c67f6813c";
 const PCK_TOTAL = 187255160;
 const WASM_TOTAL = 39514754;
+const perf = window.TEAPerf;
+perf.setBuild(BUILD_HASH);
+const diag = document.getElementById('lag-report');
+diag.textContent = perf.enabled ? 'Copy Lag Report' : 'Enable Lag Diagnostics';
+diag.onclick = async () => {
+  if (!perf.enabled) {
+    const url = new URL(location.href);
+    url.searchParams.set('perf', '1');
+    location.assign(url.href);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(perf.report());
+    diag.textContent = 'Report copied!';
+  } catch (_) {
+    console.log(perf.report());
+    diag.textContent = 'Report in console';
+  }
+  setTimeout(() => diag.textContent = 'Copy Lag Report', 2000);
+};
 
 document.getElementById('copy-link').onclick = () => {
   const url = window.location.href;
@@ -110,6 +132,7 @@ document.getElementById('go-full').onclick = () => {
   }
 
   try {
+    perf.phase("configuration");
     // Load optional default cloud server URL from config.json
     try {
       const cfg = await (await fetch('config.json', { cache: 'no-store' })).json();
@@ -117,9 +140,11 @@ document.getElementById('go-full').onclick = () => {
     } catch (_e) {}
 
     // Download all PCK parts with live progress
+    perf.phase("download PCK parts");
     let loadedBytes = 0;
     const buffers = [];
     for (let i = 0; i < PCK_PARTS.length; i++) {
+      const partStart = performance.now();
       const resp = await fetch(PCK_PARTS[i] + '?v=' + BUILD_HASH, { cache: 'no-store' });
       if (!resp.ok) throw new Error('Failed to download ' + PCK_PARTS[i] + ' (' + resp.status + ')');
       const reader = resp.body.getReader();
@@ -133,17 +158,25 @@ document.getElementById('go-full').onclick = () => {
         barFill.style.width = pct.toFixed(1) + '%';
         statusText.textContent = 'Downloading simulator... ' + (loadedBytes / 1048576).toFixed(1) + ' / ' + (PCK_TOTAL / 1048576).toFixed(1) + ' MB (' + Math.round(pct) + '%)';
       }
+      perf.timed('PCK part download', partStart, {part: i});
+      const copyStart = performance.now();
       const partBlob = new Blob(chunks);
       buffers.push(await partBlob.arrayBuffer());
+      perf.timed('PCK part assembly', copyStart, {part: i, bytes: partBlob.size});
     }
 
     statusText.textContent = 'Starting WebGL2 engine...';
     barFill.style.width = '98%';
+    perf.phase('assemble PCK');
+    const packStart = performance.now();
     const fullPck = new Blob(buffers, { type: 'application/octet-stream' });
     const pckUrl = URL.createObjectURL(fullPck);
+    perf.timed('PCK blob assembly', packStart, {bytes: fullPck.size});
 
     const engine = new Engine({
-      args: [],
+      args: perf.args,
+      onPrint: perf.onPrint,
+      onPrintError: perf.onPrintError,
       canvasResizePolicy: 2,
       ensureCrossOriginIsolationHeaders: false,
       executable: 'TEA-Online',
@@ -156,7 +189,11 @@ document.getElementById('go-full').onclick = () => {
       gdextensionLibs: [],
     });
 
+    perf.phase('start WebAssembly / Godot');
+    const engineStart = performance.now();
     await engine.startGame();
+    perf.timed('engine.startGame', engineStart);
+    perf.phase('lobby ready');
     URL.revokeObjectURL(pckUrl);
     overlay.remove();
   } catch (err) {
