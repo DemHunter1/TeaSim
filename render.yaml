@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: tea-online-server
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    plan: free

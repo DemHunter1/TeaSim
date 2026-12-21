@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+<title>TEA Online — The Epic of Alexander Simulator</title>
+<style>
+  html, body, #canvas { margin: 0; padding: 0; border: 0; width: 100%; height: 100%; }
+  body {
+    color: #f2effa;
+    background: radial-gradient(circle at 50% 35%, #191a2a 0%, #0b0c12 100%);
+    overflow: hidden;
+    touch-action: none;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  #canvas { display: block; }
+  #canvas:focus { outline: none; }
+  #status {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    gap: 16px; padding: 24px; text-align: center;
+    background: radial-gradient(circle at 50% 35%, #181928 0%, #0b0c12 100%);
+    z-index: 10;
+  }
+  .title { font-size: 32px; font-weight: 600; letter-spacing: 0.04em; color: #f7ebd2; }
+  .sub { font-size: 14px; color: #9c99b0; letter-spacing: 0.06em; text-transform: uppercase; }
+  .bar-wrap {
+    width: min(460px, 84vw); height: 10px;
+    background: #1a1b2b; border: 1px solid rgba(216, 180, 103, 0.35);
+    border-radius: 999px; overflow: hidden;
+  }
+  #bar-fill {
+    width: 0%; height: 100%;
+    background: linear-gradient(90deg, #b88e3d, #e7c77c);
+    transition: width 0.12s ease-out;
+  }
+  #status-text { font-size: 14px; color: #d8b467; min-height: 20px; }
+  #status-notice {
+    display: none; max-width: 560px;
+    background: #2b1822; border: 1px solid #a8485b; border-radius: 8px;
+    color: #ffdce3; padding: 14px 18px; font-size: 14px; line-height: 1.45;
+  }
+  #invite-bar {
+    position: fixed; top: 8px; right: 10px; z-index: 5;
+    display: flex; gap: 8px; opacity: 0.88;
+  }
+  .pill {
+    background: rgba(20, 21, 30, 0.85); color: #f7ebd2;
+    border: 1px solid rgba(216, 180, 103, 0.45); border-radius: 6px;
+    padding: 5px 11px; font-size: 12px; cursor: pointer;
+  }
+  .pill:hover { background: rgba(42, 40, 68, 0.95); }
+</style>
+</head>
+<body>
+  <canvas id="canvas">Your browser does not support WebGL2 canvas.</canvas>
+  <div id="invite-bar">
+    <span class="pill" style="cursor:default;opacity:0.75">build cd63d0e7ea</span>
+    <button class="pill" id="copy-link">Copy Invite Link</button>
+    <button class="pill" id="go-full">Fullscreen</button>
+  </div>
+  <div id="status">
+    <div class="title">The Epic of Alexander</div>
+    <div class="sub">TEA Online Simulator · Browser Edition</div>
+    <div class="bar-wrap"><div id="bar-fill"></div></div>
+    <div id="status-text">Loading configuration...</div>
+    <div id="status-notice"></div>
+  </div>
+  <script src="TEA-Online.js"></script>
+  <script>
+// Cap WebGL2 backing buffer pixel density for crisp 60 FPS on HiDPI / 1440p / 4K screens
+try {
+  Object.defineProperty(window, 'devicePixelRatio', { get: () => 1.0 });
+} catch (_e) {}
+const PCK_PARTS = ["TEA-Online.pck.part0", "TEA-Online.pck.part1", "TEA-Online.pck.part2", "TEA-Online.pck.part3"];
+const BUILD_HASH = "cd63d0e7ea";
+const PCK_TOTAL = 187254104;
+const WASM_TOTAL = 39514754;
+
+document.getElementById('copy-link').onclick = () => {
+  const url = window.location.href;
+  navigator.clipboard.writeText(url).then(() => {
+    const b = document.getElementById('copy-link');
+    b.textContent = 'Copied!';
+    setTimeout(() => b.textContent = 'Copy Invite Link', 1800);
+  });
+};
+document.getElementById('go-full').onclick = () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+  else document.exitFullscreen();
+};
+
+(async function () {
+  const overlay = document.getElementById('status');
+  const barFill = document.getElementById('bar-fill');
+  const statusText = document.getElementById('status-text');
+  const notice = document.getElementById('status-notice');
+
+  function showError(err) {
+    console.error(err);
+    notice.style.display = 'block';
+    notice.textContent = (err && err.message) ? err.message : String(err || 'Unknown error');
+    statusText.textContent = 'Failed to start.';
+  }
+
+  const missing = Engine.getMissingFeatures({ threads: false });
+  if (missing.length !== 0) {
+    showError('Missing browser features: ' + missing.join(', '));
+    return;
+  }
+
+  try {
+    // Load optional default cloud server URL from config.json
+    try {
+      const cfg = await (await fetch('config.json', { cache: 'no-store' })).json();
+      if (cfg && cfg.serverUrl) window.TEA_SERVER_URL = cfg.serverUrl;
+    } catch (_e) {}
+
+    // Download all PCK parts with live progress
+    let loadedBytes = 0;
+    const buffers = [];
+    for (let i = 0; i < PCK_PARTS.length; i++) {
+      const resp = await fetch(PCK_PARTS[i] + '?v=' + BUILD_HASH, { cache: 'no-store' });
+      if (!resp.ok) throw new Error('Failed to download ' + PCK_PARTS[i] + ' (' + resp.status + ')');
+      const reader = resp.body.getReader();
+      const chunks = [];
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        loadedBytes += value.byteLength;
+        const pct = Math.min(95, (loadedBytes / PCK_TOTAL) * 95);
+        barFill.style.width = pct.toFixed(1) + '%';
+        statusText.textContent = 'Downloading simulator... ' + (loadedBytes / 1048576).toFixed(1) + ' / ' + (PCK_TOTAL / 1048576).toFixed(1) + ' MB (' + Math.round(pct) + '%)';
+      }
+      const partBlob = new Blob(chunks);
+      buffers.push(await partBlob.arrayBuffer());
+    }
+
+    statusText.textContent = 'Starting WebGL2 engine...';
+    barFill.style.width = '98%';
+    const fullPck = new Blob(buffers, { type: 'application/octet-stream' });
+    const pckUrl = URL.createObjectURL(fullPck);
+
+    const engine = new Engine({
+      args: [],
+      canvasResizePolicy: 2,
+      ensureCrossOriginIsolationHeaders: false,
+      executable: 'TEA-Online',
+      mainPack: pckUrl,
+      experimentalVK: false,
+      fileSizes: {
+        'TEA-Online.wasm': WASM_TOTAL,
+      },
+      focusCanvas: true,
+      gdextensionLibs: [],
+    });
+
+    await engine.startGame();
+    URL.revokeObjectURL(pckUrl);
+    overlay.remove();
+  } catch (err) {
+    showError(err);
+  }
+}());
+  </script>
+</body>
+</html>
