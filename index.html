@@ -55,7 +55,7 @@
 <body>
   <canvas id="canvas">Your browser does not support WebGL2 canvas.</canvas>
   <div id="invite-bar">
-    <span class="pill" style="cursor:default;opacity:0.75">build 9c67f6813c</span>
+    <span class="pill" style="cursor:default;opacity:0.75">build ba1705fa50</span>
     <button class="pill" id="copy-link">Copy Invite Link</button>
     <button class="pill" id="lag-report">Lag diagnostics</button>
     <button class="pill" id="go-full">Fullscreen</button>
@@ -75,8 +75,8 @@ try {
   Object.defineProperty(window, 'devicePixelRatio', { get: () => 1.0 });
 } catch (_e) {}
 const PCK_PARTS = ["TEA-Online.pck.part0", "TEA-Online.pck.part1", "TEA-Online.pck.part2", "TEA-Online.pck.part3"];
-const BUILD_HASH = "9c67f6813c";
-const PCK_TOTAL = 187255160;
+const BUILD_HASH = "ba1705fa50";
+const PCK_TOTAL = 187533560;
 const WASM_TOTAL = 39514754;
 const perf = window.TEAPerf;
 perf.setBuild(BUILD_HASH);
@@ -141,29 +141,33 @@ document.getElementById('go-full').onclick = () => {
 
     // Download all PCK parts with live progress
     perf.phase("download PCK parts");
+    // Download versioned parts concurrently and avoid copying each Blob
+    // into a second full-size ArrayBuffer. Preserve the original part order.
     let loadedBytes = 0;
-    const buffers = [];
-    for (let i = 0; i < PCK_PARTS.length; i++) {
+    const buffers = await Promise.all(PCK_PARTS.map(async (part, i) => {
       const partStart = performance.now();
-      const resp = await fetch(PCK_PARTS[i] + '?v=' + BUILD_HASH, { cache: 'no-store' });
-      if (!resp.ok) throw new Error('Failed to download ' + PCK_PARTS[i] + ' (' + resp.status + ')');
-      const reader = resp.body.getReader();
+      const resp = await fetch(part + '?v=' + BUILD_HASH, {cache: 'default'});
+      if (!resp.ok) throw new Error('Failed to download ' + part + ' (' + resp.status + ')');
       const chunks = [];
+      const reader = resp.body.getReader();
       while (true) {
-        const { done, value } = await reader.read();
+        const {done, value} = await reader.read();
         if (done) break;
         chunks.push(value);
         loadedBytes += value.byteLength;
-        const pct = Math.min(95, (loadedBytes / PCK_TOTAL) * 95);
+        const pct = Math.min(95, loadedBytes / PCK_TOTAL * 95);
         barFill.style.width = pct.toFixed(1) + '%';
         statusText.textContent = 'Downloading simulator... ' + (loadedBytes / 1048576).toFixed(1) + ' / ' + (PCK_TOTAL / 1048576).toFixed(1) + ' MB (' + Math.round(pct) + '%)';
       }
       perf.timed('PCK part download', partStart, {part: i});
       const copyStart = performance.now();
       const partBlob = new Blob(chunks);
-      buffers.push(await partBlob.arrayBuffer());
+      const expected = i < PCK_PARTS.length - 1 ? 47185920 : PCK_TOTAL - 47185920 * 3;
+      if (partBlob.size !== expected) throw new Error('Outdated or incomplete PCK part: ' + part + '. Refresh after deployment.');
       perf.timed('PCK part assembly', copyStart, {part: i, bytes: partBlob.size});
-    }
+      return partBlob;
+    }));
+    if (loadedBytes !== PCK_TOTAL) throw new Error('PCK download size mismatch.');
 
     statusText.textContent = 'Starting WebGL2 engine...';
     barFill.style.width = '98%';

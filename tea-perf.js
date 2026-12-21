@@ -58,7 +58,7 @@
     } else if (/^FINISH\s/.test(line)) {
       setPhase("pull finished");
       record("pull-finish");
-    } else if (/^(MODEL|BOSS|DECK|GRAPHICS|PAUSE|HUD WIDTH)\b/.test(line)) {
+    } else if (/^(MODEL|BOSS|DECK|GRAPHICS|PAUSE|HUD WIDTH|PERF_STAGE)\b/.test(line)) {
       record("engine-marker", { detail: clean(line) });
     } else if (kind === "error") {
       record("engine-error", { detail: clean(line) });
