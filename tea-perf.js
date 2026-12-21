@@ -9,6 +9,8 @@
   let build = "unknown", phase = "page startup", hidden = document.hidden;
   let lastFrame = 0, previousConsoleSpike = -Infinity, frameCount = 0;
   let slowest = 0, total = 0, glCalls = null;
+  const pullStats = [];
+  let activePull = null;
   const round = n => Math.round(n * 10) / 10;
   const clock = () => performance.now();
   const capped = (a, x, max) => { a.push(x); if (a.length > max) a.shift(); };
@@ -51,12 +53,19 @@
     }
     if (/^LOAD\s/.test(line)) {
       const m = line.match(/^LOAD\s+(\d+)\s+(\d+)\s+(\d+)/);
-      if (m) { setPhase("loading pull"); record("pull-load", { pull: +m[1], encounter: +m[2], seed: +m[3] }); }
+      if (m) {
+        setPhase("loading pull");
+        activePull = {pull:+m[1], encounter:+m[2], loadMs:round(clock()), readyMs:null, endMs:null, loadingSpikes:0, gameplaySpikes:0, worstLoadMs:0, worstGameplayMs:0, worstGameplay:[]};
+        capped(pullStats,activePull,30);
+        record("pull-load", { pull: +m[1], encounter: +m[2], seed: +m[3] });
+      }
     } else if (/^START\s/.test(line)) {
       setPhase("pull running");
+      if (activePull) activePull.readyMs=round(clock());
       record("pull-start", { detail: clean(line) });
     } else if (/^FINISH\s/.test(line)) {
       setPhase("pull finished");
+      if (activePull) activePull.endMs=round(clock());
       record("pull-finish");
     } else if (/^(MODEL|BOSS|DECK|GRAPHICS|PAUSE|HUD WIDTH|PERF_STAGE)\b/.test(line)) {
       record("engine-marker", { detail: clean(line) });
@@ -96,7 +105,7 @@
     // Focus on expensive upload/compile calls. Avoid per-draw hooks and any
     // forced GPU synchronization (readPixels, finish, synchronous GPU queries).
     const methods = [
-      "compileShader", "linkProgram", "getShaderInfoLog", "getProgramInfoLog",
+      "compileShader", "linkProgram", "getShaderInfoLog", "getProgramInfoLog", "getProgramParameter", "getShaderParameter", "getUniformLocation", "getActiveUniform", "getActiveAttrib", "getAttribLocation",
       "texImage2D", "texSubImage2D", "texStorage2D", "texImage3D", "texSubImage3D",
       "compressedTexImage2D", "compressedTexSubImage2D", "generateMipmap",
       "bufferData", "bufferSubData", "renderbufferStorage", "renderbufferStorageMultisample",
@@ -190,6 +199,20 @@
         const baseline = ms >= 34 && recentFrames.length >= 15 ? [...recentFrames].sort((a,b) => a-b)[Math.floor(recentFrames.length / 2)] : 16.7;
         if (ms >= Math.max(34, baseline * 1.8)) {
           const spike = { startMs: round(lastFrame), endMs: round(timestamp), gapMs: round(ms), baselineMs: round(baseline), phase };
+          if (activePull && (phase==="loading pull" || phase==="pull running")) {
+            spike.pull=activePull.pull;
+            spike.encounter=activePull.encounter;
+            if (phase==="loading pull") {
+              activePull.loadingSpikes++;
+              activePull.worstLoadMs=Math.max(activePull.worstLoadMs,spike.gapMs);
+            } else {
+              activePull.gameplaySpikes++;
+              activePull.worstGameplayMs=Math.max(activePull.worstGameplayMs,spike.gapMs);
+              activePull.worstGameplay.push({gapMs:spike.gapMs,t:round((timestamp-activePull.readyMs)/1000)});
+              activePull.worstGameplay.sort((a,b)=>b.gapMs-a.gapMs);
+              activePull.worstGameplay.length=Math.min(activePull.worstGameplay.length,5);
+            }
+          }
           capped(spikes, spike, MAX_SPIKES);
           setTimeout(() => { spike.context = evidenceFor(spike, events.slice().sort((a,b) => a.ms-b.ms)); }, 160);
           if (clock() - previousConsoleSpike >= 1000) {
@@ -231,12 +254,13 @@
       averageFps: total ? round(1000 * frameCount/total) : null,
       worstFrameMs: round(slowest), spikesRetained: spikes.length,
       worstSpikes: ranked,
+      pulls: pullStats,
       recentEngineFrames: context.filter(e => e.type === "engine-frame").slice(-15),
       startup: startup.slice(-40),
       recentEvents: context.filter(e => !["raf-work","gl-work","engine-frame"].includes(e.type)).slice(-45)
     }, null, 2);
   }
-  function reset() { events.length = spikes.length = recentFrames.length = startup.length = 0; frameCount = total = slowest = lastFrame = 0; }
+  function reset() { events.length = spikes.length = recentFrames.length = startup.length = 0; frameCount = total = slowest = lastFrame = 0; pullStats.length=0; activePull=null; }
   window.TEAPerf = {
     enabled, args: enabled ? ["--", "--profile", "--verbose-events"] : [],
     mark, phase: setPhase, timed, setBuild: value => { build = value; },
