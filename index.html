@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>TEA Online — The Epic of Alexander Simulator</title>
 <style>
@@ -85,8 +86,8 @@
 <body>
   <canvas id="canvas">Your browser does not support WebGL2 canvas.</canvas>
   <div id="invite-bar">
-    <span class="pill" style="cursor:default;opacity:0.75">build 5a797e33db</span>
-    <button class="pill" id="copy-link">Copy Invite Link</button>
+    <span id="build-label" class="pill" style="cursor:default;opacity:0.75">build 2b3bce5d15</span>
+    <button class="pill" id="copy-link" hidden>Copy Invite Link</button>
     <button class="pill" id="lag-report">Lag diagnostics</button>
     <button class="pill" id="go-full">Fullscreen</button>
   </div>
@@ -112,7 +113,7 @@
       </section>
     </div>
   </div>
-  <script src="tea-perf.js?v=574b723543"></script>
+  <script src="tea-perf.js?v=2b3bce5d15"></script>
   <script src="TEA-Online.js?v=edbd40d49247dd6f"></script>
   <script>
 /* TEA_ASSET_CACHE_BEGIN */
@@ -386,14 +387,15 @@ try {
   Object.defineProperty(window, 'devicePixelRatio', { get: () => 1.0 });
 } catch (_e) {}
 const PCK_PARTS = ["TEA-Online.pck.part0", "TEA-Online.pck.part1", "TEA-Online.pck.part2", "TEA-Online.pck.part3"];
-const BUILD_HASH = "574b723543";
-const PCK_PART_VERSIONS = ["4b1e34d91adcfabe","a49c26c6a191641f","49846783d3dd6c89","88c40eeb59241416"];
-const PCK_TOTAL = 143450048;
-const PCK_PART_SIZES = [35862528,35862528,35862528,35862464];
+const BUILD_HASH = "2b3bce5d15";
+const PCK_PART_VERSIONS = ["3533b25dc59abadb","a49c26c6a191641f","49846783d3dd6c89","54b7a3f51577b3aa"];
+const PCK_TOTAL = 143964832;
+const PCK_PART_SIZES = [35862528,35862528,35862528,36377248];
 const WASM_TOTAL = 39514754;
 const WASM_VERSION = "fc74679e3b97f768";
 const perf = window.TEAPerf;
 perf.setBuild(BUILD_HASH);
+document.getElementById('build-label').textContent = 'build '+BUILD_HASH;
 // TEA_ASSET_MANIFEST_BEGIN
 const cacheUrl = new URL(location.href);
 const forceAssets = cacheUrl.searchParams.get("refresh-assets") === "1";
@@ -427,14 +429,43 @@ diag.onclick = async () => {
   setTimeout(() => diag.textContent = 'Copy Lag Report', 2000);
 };
 
-document.getElementById('copy-link').onclick = () => {
-  const url = window.location.href;
-  navigator.clipboard.writeText(url).then(() => {
-    const b = document.getElementById('copy-link');
-    b.textContent = 'Copied!';
-    setTimeout(() => b.textContent = 'Copy Invite Link', 1800);
-  });
-};
+// Private room invites use only a URL fragment (never sent to GitHub or Render HTTP logs).
+(() => {
+  const copyButton=document.getElementById('copy-link');
+  let ownerToken='';
+  const valid=value=>typeof value==='string'&&/^[a-f0-9]{48}$/.test(value);
+  const canonical=p=>p.replace(/index\.html$/,'').replace(/\/$/,'');
+  const parse=value=>{
+    try {
+      const u=new URL(String(value).trim());
+      if(u.origin!==location.origin||canonical(u.pathname)!==canonical(location.pathname)||u.username||u.password)return '';
+      const token=new URLSearchParams(u.hash.slice(1)).get('invite');
+      return valid(token)?token:'';
+    } catch(_) {return '';}
+  };
+  const make=token=>{
+    const u=new URL(location.origin+location.pathname);
+    u.hash='invite='+token;
+    return u.href;
+  };
+  window.TEAInvite={
+    initial:()=>{const t=parse(location.href);return t?make(t):'';},
+    parse,
+    owner:value=>{
+      ownerToken=valid(value)?value:'';
+      copyButton.hidden=!ownerToken;
+      copyButton.textContent='Copy Invite Link';
+    }
+  };
+  copyButton.onclick=async()=>{
+    if(!ownerToken)return;
+    const link=make(ownerToken);
+    try {
+      await navigator.clipboard.writeText(link);
+      if(ownerToken){copyButton.textContent='Copied!';setTimeout(()=>copyButton.textContent='Copy Invite Link',1800);}
+    } catch(_) {window.prompt('Copy your private room invitation:',link);}
+  };
+})();
 document.getElementById('go-full').onclick = () => {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen();
   else document.exitFullscreen();

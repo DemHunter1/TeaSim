@@ -15,6 +15,8 @@ const gameBin = process.env.TEA_GODOT_BIN || "/usr/local/bin/godot";
 const gamePack = process.env.TEA_GAME_PACK || "/app/TEA-Online.pck";
 let game = null, ready = false, closing = false;
 const sockets = new Set();
+// Leave headroom for transient reconnects, but limit concurrent game sockets.
+const gameSockets = new Set(), MAX_GAME_SOCKETS=16;
 const server = http.createServer((req, res) => {
   // A normal GET/HEAD request is never sent to the WebSocket parser.
   const url = (req.url || "/").split("?")[0];
@@ -54,6 +56,9 @@ server.on("upgrade", (req, socket, head) => {
     typeof h.host === "string" && h.host.length > 0;
   if (!valid) return reject(socket, 400, "Bad Request");
   if (!ready || closing) return reject(socket, 503, "Service Unavailable");
+  if (gameSockets.size >= MAX_GAME_SOCKETS) return reject(socket, 503, "Room Busy");
+  gameSockets.add(socket);
+  socket.once("close", () => gameSockets.delete(socket));
 
   socket.pause();
   socket.setNoDelay(true);
