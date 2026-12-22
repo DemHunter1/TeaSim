@@ -5,3 +5,4 @@ services:
     dockerfilePath: ./server/Dockerfile
     dockerContext: .
     plan: free
+    healthCheckPath: /health

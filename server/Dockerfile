@@ -1,4 +1,4 @@
-FROM ubuntu:22.04
+FROM node:24-bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl unzip libfontconfig1 libfreetype6 \
@@ -21,4 +21,6 @@ RUN cat /app/TEA-Online.pck.part0 /app/TEA-Online.pck.part1 /app/TEA-Online.pck.
 ENV PORT=10000
 EXPOSE 10000
 
-CMD ["godot", "--headless", "--main-pack", "/app/TEA-Online.pck", "--", "--ws-server"]
+COPY server/gateway.cjs /app/gateway.cjs
+
+CMD ["node", "/app/gateway.cjs"]
