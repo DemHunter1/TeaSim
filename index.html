@@ -113,8 +113,183 @@
     </div>
   </div>
   <script src="tea-perf.js?v=574b723543"></script>
-  <script src="TEA-Online.js"></script>
+  <script src="TEA-Online.js?v=edbd40d49247dd6f"></script>
   <script>
+/* TEA_ASSET_CACHE_BEGIN */
+/* TEA Online: content-addressed persistent asset cache.
+   No service worker, no cached HTML/config, and no cache dependency for play. */
+(function (global) {
+  "use strict";
+  function create(manifest, options = {}) {
+    const base = new URL(".", options.base || global.location.href);
+    const entries = new Map();
+    for (const item of manifest) {
+      if (!/^[a-f0-9]{16,64}$/.test(item.version) ||
+          !Number.isSafeInteger(item.size) || item.size <= 0) {
+        throw new Error("Invalid asset manifest: " + item.name);
+      }
+      const url = new URL(item.name, base);
+      if (url.origin !== base.origin) throw new Error("Invalid asset origin");
+      url.searchParams.set("v", item.version);
+      entries.set(item.name, {...item, url:url.href});
+    }
+    const wanted = new Set(Array.from(entries.values(), item => item.url));
+    const cacheName = "teasim-assets-v1:" + base.pathname;
+    const force = !!options.force;
+    const perf = options.perf;
+    const time = (label, start, detail) => {
+      if (perf && perf.timed) perf.timed(label, start, detail);
+    };
+    const warn = (message, err) => console.warn("[TEA cache]", message, err && err.message || "");
+    const cacheTask = (async () => {
+      try {
+        if (!global.caches || !global.crypto || !global.crypto.subtle) return null;
+        const cache = await global.caches.open(cacheName);
+        // Remove only obsolete assets belonging to this simulator.
+        // Never cache or touch HTML, settings, auth keys or network traffic.
+        try {
+          for (const key of await cache.keys()) {
+            if (!wanted.has(key.url)) await cache.delete(key);
+          }
+        } catch (_) {}
+        return cache;
+      } catch (err) {
+        warn("Persistent cache unavailable; using normal downloads.", err);
+        return null;
+      }
+    })();
+
+    // WebCrypto requires a full ArrayBuffer. Verify one new part at a time
+    // rather than creating four large copies simultaneously.
+    let verifyQueue = Promise.resolve();
+    function verify(blob, item) {
+      if (!global.crypto || !global.crypto.subtle) return Promise.resolve(false);
+      const task = verifyQueue.then(async () => {
+        const digest = await global.crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+        const hex = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,"0")).join("");
+        if (!hex.startsWith(item.version)) {
+          const error = new Error("Asset version mismatch: " + item.name + ". Refresh after deployment.");
+          error.code = "TEA_ASSET_MISMATCH";
+          throw error;
+        }
+        return true;
+      });
+      verifyQueue = task.catch(() => {});
+      return task;
+    }
+
+    async function networkBlob(item, mode, onProgress) {
+      const start = performance.now();
+      const response = await global.fetch(item.url, {cache:mode, credentials:"same-origin"});
+      if (!response.ok) throw new Error("Failed loading " + item.name + " (" + response.status + ")");
+      let blob;
+      if (response.body && response.body.getReader) {
+        const reader = response.body.getReader();
+        const chunks = [];
+        let received = 0;
+        try {
+          while (true) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            received += value.byteLength;
+            if (received > item.size) {
+              await reader.cancel();
+              const error = new Error("Unexpected asset size: " + item.name);
+              error.code = "TEA_ASSET_MISMATCH";
+              throw error;
+            }
+            chunks.push(value);
+            onProgress(received, "network");
+          }
+          blob = new Blob(chunks, {type:item.type});
+        } finally { chunks.length = 0; reader.releaseLock(); }
+      } else {
+        blob = await response.blob();
+        onProgress(blob.size, "network");
+      }
+      if (blob.size !== item.size) {
+        const error = new Error("Incomplete asset: " + item.name);
+        error.code = "TEA_ASSET_MISMATCH";
+        throw error;
+      }
+      time("asset network download", start, {file:item.name, bytes:blob.size});
+      return blob;
+    }
+
+    async function load(name, onProgress = () => {}) {
+      const item = entries.get(name);
+      if (!item) throw new Error("Unknown asset: " + name);
+      const cache = await cacheTask;
+      if (cache && !force) {
+        const start = performance.now();
+        let cached;
+        try {
+          cached = await cache.match(item.url);
+          if (cached && cached.headers.get("X-Tea-Version") === item.version &&
+              cached.headers.get("Content-Length") === String(item.size)) {
+            const blob = await cached.blob();
+            if (blob.size === item.size) {
+              onProgress(blob.size, "cache");
+              time("asset persistent cache hit", start, {file:name, bytes:blob.size});
+              console.info("[TEA cache] HIT", name, blob.size);
+              return {blob, source:"cache"};
+            }
+          }
+          if (cached) await cache.delete(item.url);
+        } catch (err) {
+          warn("Could not read " + name + "; downloading again.", err);
+          try { await cache.delete(item.url); } catch (_) {}
+        }
+      }
+      let blob, verified;
+      // If GitHub Pages briefly serves a stale file during deployment, retry
+      // bypassing the ordinary HTTP cache. Never persist mismatched bytes.
+      for (let attempt=0; attempt<2; attempt++) {
+        try {
+          blob = await networkBlob(item, (force || attempt) ? "reload" : "default", onProgress);
+          try { verified = await verify(blob, item); } catch (err) {
+            if (err.code === "TEA_ASSET_MISMATCH") throw err;
+            warn("Unable to verify asset; skipping persistent save.", err);
+            verified = false;
+          }
+          break;
+        } catch (err) {
+          if (err.code !== "TEA_ASSET_MISMATCH" || attempt === 1) throw err;
+          onProgress(0, "network");
+          warn("Version changed while loading; retrying " + name, err);
+        }
+      }
+      if (cache && verified) {
+        try {
+          const start = performance.now();
+          await cache.put(item.url, new Response(blob, {
+            headers:{"Content-Type":item.type, "Content-Length":String(item.size), "X-Tea-Version":item.version}
+          }));
+          time("asset persistent cache write", start, {file:name, bytes:blob.size});
+          console.info("[TEA cache] SAVED", name, blob.size);
+        } catch (err) {
+          warn("Could not save " + name + "; the game can still start.", err);
+        }
+      }
+      return {blob, source:"network"};
+    }
+
+    async function engineFetch(file) {
+      // Only this one engine asset is intercepted. Godot's PCK blob URL,
+      // other requests and the game server all keep their normal paths.
+      if (new URL(file, base).href !== new URL("TEA-Online.wasm", base).href ||
+          !entries.has("TEA-Online.wasm")) return global.fetch(file);
+      const {blob} = await load("TEA-Online.wasm");
+      return new Response(blob, {headers:{"Content-Type":"application/wasm","Content-Length":String(blob.size)}});
+    }
+    return {load, engineFetch};
+  }
+  global.TEAAssetCacheFactory = {create};
+  if (typeof module === "object" && module.exports) module.exports = {create};
+})(typeof window === "object" ? window : globalThis);
+
+
+/* TEA_ASSET_CACHE_END */
 // Persistent overlay lives outside the Godot canvas, including during scene teardown.
 (function(){
   const el=id=>document.getElementById(id), overlay=el('phase-loading');
@@ -211,13 +386,28 @@ try {
   Object.defineProperty(window, 'devicePixelRatio', { get: () => 1.0 });
 } catch (_e) {}
 const PCK_PARTS = ["TEA-Online.pck.part0", "TEA-Online.pck.part1", "TEA-Online.pck.part2", "TEA-Online.pck.part3"];
-const BUILD_HASH = "5a797e33db";
+const BUILD_HASH = "574b723543";
 const PCK_PART_VERSIONS = ["4b1e34d91adcfabe","a49c26c6a191641f","49846783d3dd6c89","88c40eeb59241416"];
 const PCK_TOTAL = 143450048;
 const PCK_PART_SIZES = [35862528,35862528,35862528,35862464];
 const WASM_TOTAL = 39514754;
+const WASM_VERSION = "fc74679e3b97f768";
 const perf = window.TEAPerf;
 perf.setBuild(BUILD_HASH);
+// TEA_ASSET_MANIFEST_BEGIN
+const cacheUrl = new URL(location.href);
+const forceAssets = cacheUrl.searchParams.get("refresh-assets") === "1";
+if (forceAssets) {
+  cacheUrl.searchParams.delete("refresh-assets");
+  try { history.replaceState(history.state, "", cacheUrl.href); } catch (_) {}
+}
+window.TEAAssets = window.TEAAssetCacheFactory.create([
+  ...PCK_PARTS.map((name,i) => ({
+    name, version:PCK_PART_VERSIONS[i], size:PCK_PART_SIZES[i], type:"application/octet-stream"
+  })),
+  {name:"TEA-Online.wasm", version:WASM_VERSION, size:WASM_TOTAL, type:"application/wasm"}
+], {perf,force:forceAssets});
+// TEA_ASSET_MANIFEST_END
 const diag = document.getElementById('lag-report');
 diag.textContent = perf.enabled ? 'Copy Lag Report' : 'Enable Lag Diagnostics';
 diag.onclick = async () => {
@@ -299,40 +489,38 @@ document.getElementById('go-full').onclick = () => {
       if (cfg && cfg.serverUrl) window.TEA_SERVER_URL = cfg.serverUrl;
     } catch (_e) {}
 
-    // Download all PCK parts with live progress
-    perf.phase("download PCK parts");
-    // Download versioned parts concurrently and avoid copying each Blob
-    // into a second full-size ArrayBuffer. Preserve the original part order.
-    let loadedBytes = 0;
+    // Restore unchanged parts from persistent storage; download only misses.
+    perf.phase("load PCK parts (cache or download)");
+    const counts = PCK_PARTS.map(() => 0);
+    const kinds = PCK_PARTS.map(() => "");
     let lastProgress = -Infinity;
-    const buffers = await Promise.all(PCK_PARTS.map(async (part, i) => {
-      const partStart = performance.now();
-      const resp = await fetch(part + '?v=' + PCK_PART_VERSIONS[i], {cache: 'default'});
-      if (!resp.ok) throw new Error('Failed to download ' + part + ' (' + resp.status + ')');
-      const chunks = [];
-      const reader = resp.body.getReader();
-      while (true) {
-        const {done, value} = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        loadedBytes += value.byteLength;
-        const pct = Math.min(95, loadedBytes / PCK_TOTAL * 95);
-        const now = performance.now();
-        if (now - lastProgress >= 100 || loadedBytes === PCK_TOTAL) {
-          lastProgress = now;
-          barFill.style.width = pct.toFixed(1) + '%';
-          statusText.textContent = 'Downloading simulator... ' + (loadedBytes / 1048576).toFixed(1) + ' / ' + (PCK_TOTAL / 1048576).toFixed(1) + ' MB (' + Math.round(pct) + '%)';
-        }
-      }
-      perf.timed('PCK part download', partStart, {part: i});
-      const copyStart = performance.now();
-      const partBlob = new Blob(chunks);
-      const expected = PCK_PART_SIZES[i];
-      if (partBlob.size !== expected) throw new Error('Outdated or incomplete PCK part: ' + part + '. Refresh after deployment.');
-      perf.timed('PCK part assembly', copyStart, {part: i, bytes: partBlob.size});
-      return partBlob;
-    }));
-    if (loadedBytes !== PCK_TOTAL) throw new Error('PCK download size mismatch.');
+    let displayedPct = 0;
+    function updatePart(i, bytes, source) {
+      counts[i] = bytes;
+      kinds[i] = source;
+      const loaded = counts.reduce((a,b)=>a+b,0);
+      const cached = counts.reduce((a,b,j)=>a+(kinds[j]==="cache"?b:0),0);
+      const now = performance.now();
+      if (now-lastProgress<100 && loaded!==PCK_TOTAL) return;
+      lastProgress=now;
+      const pct = Math.min(95, loaded/PCK_TOTAL*95);
+      displayedPct = Math.max(displayedPct,pct);
+      barFill.style.width=displayedPct.toFixed(1)+"%";
+      const mb = n => (n/1048576).toFixed(1);
+      const detail = cached === PCK_TOTAL ? "Loading cached simulator"
+        : cached > 0 ? "Loading simulator ("+mb(cached)+" MiB cached)"
+        : "Downloading simulator";
+      statusText.textContent=detail+"... "+mb(loaded)+" / "+mb(PCK_TOTAL)+" MiB";
+    }
+    statusText.textContent="Checking saved simulator assets...";
+    const results = await Promise.all(PCK_PARTS.map((part,i)=>
+      window.TEAAssets.load(part,(bytes,source)=>updatePart(i,bytes,source))
+    ));
+    const buffers = results.map(r=>r.blob);
+    if (buffers.reduce((sum,blob)=>sum+blob.size,0) !== PCK_TOTAL) throw new Error("PCK download size mismatch.");
+    const reused=results.reduce((sum,r)=>sum+(r.source==="cache"?r.blob.size:0),0);
+    console.info("[TEA cache] Simulator reused", (reused/1048576).toFixed(1), "MiB /", (PCK_TOTAL/1048576).toFixed(1), "MiB");
+    perf.timed("persistent asset cache summary",performance.now(),{reusedBytes:reused,downloadedBytes:PCK_TOTAL-reused});
 
     statusText.textContent = 'Starting WebGL2 engine...';
     barFill.style.width = '98%';
