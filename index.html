@@ -62,12 +62,30 @@
   #phase-note { color:#bcb5c5; font-size:13px; line-height:1.45; margin-top:16px; min-height:20px; }
   #phase-reload { margin-top:12px; }
   #phase-loading[hidden] * { animation:none; }
+  .phase-card { max-height:calc(100vh - 68px); overflow-y:auto; }
+  #party-loading { margin-top:20px; border-top:1px solid #514634; padding-top:15px; }
+  #party-loading[hidden] { display:none; }
+  .party-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:10px; }
+  .party-head strong { font-size:14px; color:#f7ebd2; }
+  #party-count { color:#d8b467; font-size:12px; white-space:nowrap; }
+  .party-load-row { display:grid; grid-template-columns:minmax(88px,1fr) minmax(0,1.7fr) 42px; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid #272936; }
+  .party-identity { font-size:13px; color:#f2effa; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .party-stage { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:11px; color:#bcb5c5; margin-bottom:5px; }
+  .party-mini-bar { height:5px; background:#2c2e3e; border-radius:8px; overflow:hidden; }
+  .party-mini-fill { height:100%; background:#d8b467; border-radius:8px; transition:width .15s ease-out; }
+  .party-load-num { color:#d8b467; font-size:12px; text-align:right; font-variant-numeric:tabular-nums; }
+  .party-load-row[data-ready="true"] .party-mini-fill { background:#6fb98c; }
+  .party-load-row[data-ready="true"] .party-load-num { color:#8ad0a4; }
+  .party-load-row[data-stale="true"] .party-stage { color:#e9a56e; }
+  #party-server { font-size:12px; color:#9c99b0; padding-top:10px; }
+  @media (max-height:600px) { .phase-card { padding:16px; max-height:calc(100vh - 42px); } .party-load-row { padding:5px 0; } }
+
 </style>
 </head>
 <body>
   <canvas id="canvas">Your browser does not support WebGL2 canvas.</canvas>
   <div id="invite-bar">
-    <span class="pill" style="cursor:default;opacity:0.75">build fae034be8c</span>
+    <span class="pill" style="cursor:default;opacity:0.75">build 5a797e33db</span>
     <button class="pill" id="copy-link">Copy Invite Link</button>
     <button class="pill" id="lag-report">Lag diagnostics</button>
     <button class="pill" id="go-full">Fullscreen</button>
@@ -87,15 +105,20 @@
       <div class="phase-meta"><span id="phase-percent">0% prepared</span><span id="phase-elapsed">0s elapsed</span></div>
       <div id="phase-note">The encounter clock is paused while assets are prepared.</div>
       <button class="pill" id="phase-reload" hidden>Reload simulator</button>
+      <section id="party-loading" hidden aria-label="Other players' loading progress">
+        <div class="party-head"><strong>Party loading</strong><span id="party-count">Waiting for updates</span></div>
+        <div id="party-rows"></div>
+        <div id="party-server">Server preparing…</div>
+      </section>
     </div>
   </div>
-  <script src="tea-perf.js?v=fae034be8c"></script>
+  <script src="tea-perf.js?v=5a797e33db"></script>
   <script src="TEA-Online.js"></script>
   <script>
 // Persistent overlay lives outside the Godot canvas, including during scene teardown.
 (function(){
   const el=id=>document.getElementById(id), overlay=el('phase-loading');
-  let started=0, timer=null, lastStep=0, active=false, failed=false, progress=0;
+  let started=0, timer=null, lastStep=0, active=false, failed=false, progress=0, ownerView=false, lastParty="";
   function renderTime(){
     if(!active||failed)return;
     const now=performance.now(), sec=Math.floor((now-started)/1000);
@@ -107,8 +130,13 @@
   }
   function stopTimer(){if(timer!==null)clearInterval(timer);timer=null;}
   window.TEALoading={
-    start(name){
+    start(name,showParty=false){
       stopTimer(); active=true;failed=false;progress=0;started=lastStep=performance.now();
+      ownerView=showParty===true;lastParty="";
+      el('party-loading').hidden=!ownerView;
+      el('party-rows').replaceChildren();
+      el('party-count').textContent='Waiting for updates';
+      el('party-server').textContent='Server preparing…';
       el('phase-title').textContent='Loading '+name;
       el('phase-reload').hidden=true;
       overlay.hidden=false;
@@ -125,7 +153,39 @@
       el('phase-note').textContent='The encounter clock is paused while assets are prepared.';
       el('phase-reload').hidden=true;
     },
+    party(json,serverReady){
+      // The game server sends this RPC only to the verified owner.
+      if(!active||failed||!ownerView)return;
+      let rows;try{rows=JSON.parse(json)}catch(_){return}
+      if(!Array.isArray(rows))return;
+      rows=rows.slice(0,7);
+      const visible=rows.map(row=>[row[0],row[1],Number(row[2])||0,String(row[3]||''),Math.floor((Number(row[4])||0)/1000)]);
+      const signature=JSON.stringify([visible,!!serverReady]);
+      if(signature===lastParty)return;lastParty=signature;
+      el('party-count').textContent=visible.filter(r=>r[2]===100).length+' / '+visible.length+' ready';
+      const container=el('party-rows'), nodes=[];
+      function item(cls,content){
+        const node=document.createElement('div');node.className=cls;
+        if(content!==undefined)node.textContent=content;
+        return node;
+      }
+      for(const [role,name,value,detail,age] of visible){
+        const p=Math.min(100,Math.max(0,value)), ready=p===100, stale=!ready&&age>=6;
+        const row=item('party-load-row');row.dataset.ready=String(ready);row.dataset.stale=String(stale);
+        const identity=item('party-identity',String(role)+' · '+String(name));identity.title=identity.textContent;
+        const middle=item('party-load-middle');
+        const stage=item('party-stage',stale?'No update for '+age+'s · '+detail:detail);stage.title=stage.textContent;
+        const bar=item('party-mini-bar'), fill=item('party-mini-fill');fill.style.width=p+'%';bar.appendChild(fill);
+        middle.appendChild(stage);middle.appendChild(bar);
+        const number=item('party-load-num',p+'%');
+        row.appendChild(identity);row.appendChild(middle);row.appendChild(number);nodes.push(row);
+      }
+      if(!nodes.length)nodes.push(item('party-stage','No other players connected.'));
+      container.replaceChildren(...nodes);
+      el('party-server').textContent=serverReady?'Server ready':'Server preparing…';
+    },
     end(){
+      ownerView=false;el('party-loading').hidden=true;el('party-rows').replaceChildren();
       if(failed)return;
       stopTimer();active=false;overlay.hidden=true;
     },
@@ -151,9 +211,9 @@ try {
   Object.defineProperty(window, 'devicePixelRatio', { get: () => 1.0 });
 } catch (_e) {}
 const PCK_PARTS = ["TEA-Online.pck.part0", "TEA-Online.pck.part1", "TEA-Online.pck.part2", "TEA-Online.pck.part3"];
-const BUILD_HASH = "fae034be8c";
-const PCK_PART_VERSIONS = ["fabd4106644d0dd5","7b276a243640beca","246e7002d4a82aac","5af3fb3fb924b3d7"];
-const PCK_TOTAL = 188425560;
+const BUILD_HASH = "5a797e33db";
+const PCK_PART_VERSIONS = ["84c1e62097d741ce","7b276a243640beca","246e7002d4a82aac","e4eac8fd583ebfaa"];
+const PCK_TOTAL = 188537240;
 const WASM_TOTAL = 39514754;
 const perf = window.TEAPerf;
 perf.setBuild(BUILD_HASH);
