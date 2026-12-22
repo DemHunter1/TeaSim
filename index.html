@@ -112,7 +112,7 @@
       </section>
     </div>
   </div>
-  <script src="tea-perf.js?v=5a797e33db"></script>
+  <script src="tea-perf.js?v=574b723543"></script>
   <script src="TEA-Online.js"></script>
   <script>
 // Persistent overlay lives outside the Godot canvas, including during scene teardown.
@@ -212,8 +212,9 @@ try {
 } catch (_e) {}
 const PCK_PARTS = ["TEA-Online.pck.part0", "TEA-Online.pck.part1", "TEA-Online.pck.part2", "TEA-Online.pck.part3"];
 const BUILD_HASH = "5a797e33db";
-const PCK_PART_VERSIONS = ["84c1e62097d741ce","7b276a243640beca","246e7002d4a82aac","e4eac8fd583ebfaa"];
-const PCK_TOTAL = 188537240;
+const PCK_PART_VERSIONS = ["4b1e34d91adcfabe","a49c26c6a191641f","49846783d3dd6c89","88c40eeb59241416"];
+const PCK_TOTAL = 143450048;
+const PCK_PART_SIZES = [35862528,35862528,35862528,35862464];
 const WASM_TOTAL = 39514754;
 const perf = window.TEAPerf;
 perf.setBuild(BUILD_HASH);
@@ -269,6 +270,28 @@ document.getElementById('go-full').onclick = () => {
   }
 
   try {
+    const engine = new Engine({
+      args: perf.args,
+      onPrint: perf.onPrint,
+      onPrintError: perf.onPrintError,
+      canvasResizePolicy: 2,
+      ensureCrossOriginIsolationHeaders: false,
+      executable: 'TEA-Online',
+      experimentalVK: false,
+      fileSizes: {
+        'TEA-Online.wasm': WASM_TOTAL,
+      },
+      focusCanvas: true,
+      gdextensionLibs: [],
+    });
+
+
+    // Download and compile the engine while the four asset requests are in flight.
+    const initAt = performance.now();
+    const initTask = engine.init('TEA-Online').then(() => {
+      perf.timed('parallel WebAssembly initialization', initAt);
+    });
+    initTask.catch(() => {}); // Combined with the startup promise below.
     perf.phase("configuration");
     // Load optional default cloud server URL from config.json
     try {
@@ -304,7 +327,7 @@ document.getElementById('go-full').onclick = () => {
       perf.timed('PCK part download', partStart, {part: i});
       const copyStart = performance.now();
       const partBlob = new Blob(chunks);
-      const expected = i < PCK_PARTS.length - 1 ? 47185920 : PCK_TOTAL - 47185920 * 3;
+      const expected = PCK_PART_SIZES[i];
       if (partBlob.size !== expected) throw new Error('Outdated or incomplete PCK part: ' + part + '. Refresh after deployment.');
       perf.timed('PCK part assembly', copyStart, {part: i, bytes: partBlob.size});
       return partBlob;
@@ -319,28 +342,15 @@ document.getElementById('go-full').onclick = () => {
     const pckUrl = URL.createObjectURL(fullPck);
     perf.timed('PCK blob assembly', packStart, {bytes: fullPck.size});
 
-    const engine = new Engine({
-      args: perf.args,
-      onPrint: perf.onPrint,
-      onPrintError: perf.onPrintError,
-      canvasResizePolicy: 2,
-      ensureCrossOriginIsolationHeaders: false,
-      executable: 'TEA-Online',
-      mainPack: pckUrl,
-      experimentalVK: false,
-      fileSizes: {
-        'TEA-Online.wasm': WASM_TOTAL,
-      },
-      focusCanvas: true,
-      gdextensionLibs: [],
-    });
 
     perf.phase('start WebAssembly / Godot');
     const engineStart = performance.now();
-    await engine.startGame();
+    try {
+      await initTask;
+      await engine.startGame({mainPack: pckUrl});
+    } finally { URL.revokeObjectURL(pckUrl); }
     perf.timed('engine.startGame', engineStart);
     perf.phase('lobby ready');
-    URL.revokeObjectURL(pckUrl);
     overlay.remove();
   } catch (err) {
     showError(err);
