@@ -59,7 +59,7 @@
   .phase-card { width:min(480px,85vw); padding:26px; background: rgba(21, 23, 34, 0.90); border:1px solid #63563d; border-radius:12px; }
   #phase-title { font-size:24px; font-weight:600; color:#f7ebd2; margin:0 0 22px; }
   #phase-detail { color:#d9c9a8; min-height:24px; font-size:15px; margin-bottom:9px; overflow-wrap:anywhere; }
-  #phase-bar { display:none !important; }
+  #phase-bar { width:100%; height:10px; background:#1a1b2b; border:1px solid rgba(216,180,103,0.35); border-radius:999px; overflow:hidden; }
   #phase-fill { width:0%; height:100%; background:linear-gradient(90deg,#b88e3d,#e7c77c); transition:width .15s ease-out; }
   .phase-meta { display:flex; justify-content:space-between; color:#9c99b0; font-size:13px; padding-top:9px; }
   #phase-note { color:#bcb5c5; font-size:13px; line-height:1.45; margin-top:16px; min-height:20px; }
@@ -88,7 +88,7 @@
 <body>
   <canvas id="canvas">Your browser does not support WebGL2 canvas.</canvas>
   <div id="invite-bar">
-    <span id="build-label" class="pill" style="cursor:default;opacity:0.75">build 5e20875c93</span>
+    <span id="build-label" class="pill" style="cursor:default;opacity:0.75">build dfcfee60f1</span>
     <button class="pill" id="copy-link" hidden>Copy Invite Link</button>
     <button class="pill" id="lag-report">Lag diagnostics</button>
     <button class="pill" id="go-full">Fullscreen</button>
@@ -115,7 +115,7 @@
       </section>
     </div>
   </div>
-  <script src="tea-perf.js?v=5e20875c93"></script>
+  <script src="tea-perf.js?v=dfcfee60f1"></script>
   <script src="TEA-Online.js?v=edbd40d49247dd6f"></script>
   <script>
 /* TEA_ASSET_CACHE_BEGIN */
@@ -390,10 +390,10 @@ try {
   Object.defineProperty(window, 'devicePixelRatio', { get: () => _dpr });
 } catch (_e) {}
 const PCK_PARTS = ["TEA-Online.pck.part0", "TEA-Online.pck.part1", "TEA-Online.pck.part2", "TEA-Online.pck.part3"];
-const BUILD_HASH = "5e20875c93";
-const PCK_PART_VERSIONS = ["9eaa78bf150310ac","8bfe77bb3e122e98","90e174e0b92c2e4d","fb88bff18a640439"];
-const PCK_TOTAL = 72683968;
-const PCK_PART_SIZES = [17063936,17063936,17063936,21492160];
+const BUILD_HASH = "dfcfee60f1";
+const PCK_PART_VERSIONS = ["1fab8c4a8232f7af","8bfe77bb3e122e98","90e174e0b92c2e4d","eeaa19fc61bed75f"];
+const PCK_TOTAL = 72822848;
+const PCK_PART_SIZES = [17063936,17063936,17063936,21631040];
 const WASM_TOTAL = 39514754;
 const WASM_VERSION = "fc74679e3b97f768";
 const perf = window.TEAPerf;
