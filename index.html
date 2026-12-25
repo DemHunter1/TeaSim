@@ -57,13 +57,13 @@
   .phase-card { width:min(480px,85vw); padding:26px; background:#151722; border:1px solid #63563d; border-radius:12px; }
   #phase-title { font-size:24px; font-weight:600; color:#f7ebd2; margin:0 0 22px; }
   #phase-detail { color:#d9c9a8; min-height:24px; font-size:15px; margin-bottom:9px; overflow-wrap:anywhere; }
-  #phase-bar { width:100%; height:10px; overflow:hidden; border-radius:999px; border:1px solid #55482f; background:#202231; }
+  #phase-bar { display:none !important; }
   #phase-fill { width:0%; height:100%; background:linear-gradient(90deg,#b88e3d,#e7c77c); transition:width .15s ease-out; }
   .phase-meta { display:flex; justify-content:space-between; color:#9c99b0; font-size:13px; padding-top:9px; }
   #phase-note { color:#bcb5c5; font-size:13px; line-height:1.45; margin-top:16px; min-height:20px; }
   #phase-reload { margin-top:12px; }
   #phase-loading[hidden] * { animation:none; }
-  .phase-card { max-height:calc(100vh - 68px); overflow-y:auto; }
+  .phase-card { max-height:calc(100vh - 68px); overflow-y:auto; overflow-x:hidden; }
   #party-loading { margin-top:20px; border-top:1px solid #514634; padding-top:15px; }
   #party-loading[hidden] { display:none; }
   .party-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:10px; }
@@ -86,7 +86,7 @@
 <body>
   <canvas id="canvas">Your browser does not support WebGL2 canvas.</canvas>
   <div id="invite-bar">
-    <span id="build-label" class="pill" style="cursor:default;opacity:0.75">build fd78d34e40</span>
+    <span id="build-label" class="pill" style="cursor:default;opacity:0.75">build 41f9b13c5d</span>
     <button class="pill" id="copy-link" hidden>Copy Invite Link</button>
     <button class="pill" id="lag-report">Lag diagnostics</button>
     <button class="pill" id="go-full">Fullscreen</button>
@@ -113,7 +113,7 @@
       </section>
     </div>
   </div>
-  <script src="tea-perf.js?v=fd78d34e40"></script>
+  <script src="tea-perf.js?v=41f9b13c5d"></script>
   <script src="TEA-Online.js?v=edbd40d49247dd6f"></script>
   <script>
 /* TEA_ASSET_CACHE_BEGIN */
@@ -387,10 +387,10 @@ try {
   Object.defineProperty(window, 'devicePixelRatio', { get: () => 1.0 });
 } catch (_e) {}
 const PCK_PARTS = ["TEA-Online.pck.part0", "TEA-Online.pck.part1", "TEA-Online.pck.part2", "TEA-Online.pck.part3"];
-const BUILD_HASH = "fd78d34e40";
-const PCK_PART_VERSIONS = ["cab8a8a1779e4aa5","a49c26c6a191641f","49846783d3dd6c89","01839cb597df5a72"];
-const PCK_TOTAL = 149437056;
-const PCK_PART_SIZES = [35862528,35862528,35862528,41849472];
+const BUILD_HASH = "41f9b13c5d";
+const PCK_PART_VERSIONS = ["8a7ca9541654935c","a49c26c6a191641f","49846783d3dd6c89","e6b6aa917a9e60c0"];
+const PCK_TOTAL = 149669312;
+const PCK_PART_SIZES = [35862528,35862528,35862528,42081728];
 const WASM_TOTAL = 39514754;
 const WASM_VERSION = "fc74679e3b97f768";
 const perf = window.TEAPerf;
