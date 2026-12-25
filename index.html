@@ -86,7 +86,7 @@
 <body>
   <canvas id="canvas">Your browser does not support WebGL2 canvas.</canvas>
   <div id="invite-bar">
-    <span id="build-label" class="pill" style="cursor:default;opacity:0.75">build d3e8045a53</span>
+    <span id="build-label" class="pill" style="cursor:default;opacity:0.75">build 9f3199a484</span>
     <button class="pill" id="copy-link" hidden>Copy Invite Link</button>
     <button class="pill" id="lag-report">Lag diagnostics</button>
     <button class="pill" id="go-full">Fullscreen</button>
@@ -113,7 +113,7 @@
       </section>
     </div>
   </div>
-  <script src="tea-perf.js?v=d3e8045a53"></script>
+  <script src="tea-perf.js?v=9f3199a484"></script>
   <script src="TEA-Online.js?v=edbd40d49247dd6f"></script>
   <script>
 /* TEA_ASSET_CACHE_BEGIN */
@@ -384,13 +384,14 @@
 }());
 // Cap WebGL2 backing buffer pixel density for crisp 60 FPS on HiDPI / 1440p / 4K screens
 try {
-  Object.defineProperty(window, 'devicePixelRatio', { get: () => 1.0 });
+  const _dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+  Object.defineProperty(window, 'devicePixelRatio', { get: () => _dpr });
 } catch (_e) {}
 const PCK_PARTS = ["TEA-Online.pck.part0", "TEA-Online.pck.part1", "TEA-Online.pck.part2", "TEA-Online.pck.part3"];
-const BUILD_HASH = "d3e8045a53";
-const PCK_PART_VERSIONS = ["850a5cc4f922abb2","8bfe77bb3e122e98","90e174e0b92c2e4d","235b5364fe09c720"];
-const PCK_TOTAL = 68394432;
-const PCK_PART_SIZES = [17063936,17063936,17063936,17202624];
+const BUILD_HASH = "9f3199a484";
+const PCK_PART_VERSIONS = ["6be878a228ee71fd","8bfe77bb3e122e98","90e174e0b92c2e4d","a87fd26a74a95558"];
+const PCK_TOTAL = 68517888;
+const PCK_PART_SIZES = [17063936,17063936,17063936,17326080];
 const WASM_TOTAL = 39514754;
 const WASM_VERSION = "fc74679e3b97f768";
 const perf = window.TEAPerf;
