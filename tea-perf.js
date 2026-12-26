@@ -55,7 +55,7 @@
       const m = line.match(/^LOAD\s+(\d+)\s+(\d+)\s+(\d+)/);
       if (m) {
         setPhase("loading pull");
-        activePull = {pull:+m[1], encounter:+m[2], loadMs:round(clock()), readyMs:null, endMs:null, loadingSpikes:0, gameplaySpikes:0, worstLoadMs:0, worstGameplayMs:0, worstGameplay:[]};
+        activePull = {pull:+m[1], encounter:+m[2], loadMs:round(clock()), readyMs:null, endMs:null, loadingSpikes:0, gameplaySpikes:0, worstLoadMs:0, worstGameplayMs:0, worstGameplay:[], gameFrames:0, gameFrameMs:0, gameOver55Budget:0, gameHistogram:new Uint32Array(1001)};
         capped(pullStats,activePull,30);
         record("pull-load", { pull: +m[1], encounter: +m[2], seed: +m[3] });
       }
@@ -195,6 +195,7 @@
       if (lastFrame && !hidden) {
         const ms = timestamp - lastFrame;
         frameCount++; total += ms; slowest = Math.max(slowest, ms);
+        if(activePull && phase==="pull running" && ms>0){activePull.gameFrames++;activePull.gameFrameMs+=ms;if(ms>1000/55)activePull.gameOver55Budget++;activePull.gameHistogram[Math.min(1000,Math.ceil(ms))]++;}
         capped(recentFrames, ms, 90);
         const baseline = ms >= 34 && recentFrames.length >= 15 ? [...recentFrames].sort((a,b) => a-b)[Math.floor(recentFrames.length / 2)] : 16.7;
         if (ms >= Math.max(34, baseline * 1.8)) {
@@ -246,15 +247,18 @@
     const context = events.slice().sort((a,b) => a.ms-b.ms);
     const ranked = spikes.slice().sort((a,b) => b.gapMs-a.gapMs).slice(0, 15)
       .map(({context: captured, ...spike}) => ({...spike, evidence: captured || evidenceFor(spike, context)}));
+    const gameplayRanked = pullStats.flatMap(p=>spikes.filter(s=>s.pull===p.pull&&s.phase==="pull running").sort((a,b)=>b.gapMs-a.gapMs).slice(0,3)).map(({context: captured,...s})=>({...s,evidence:captured||evidenceFor(s,context)}));
+    const gameplayPulls=pullStats.map(({gameHistogram,gameFrames,gameFrameMs,gameOver55Budget,...p})=>{const quantile=q=>{if(!gameFrames)return null;let sum=0;for(let i=0;i<gameHistogram.length;i++){sum+=gameHistogram[i];if(sum>=gameFrames*q)return i;}return 1000;};return {...p,gameFrames,gameplayFps:gameFrameMs?round(1000*gameFrames/gameFrameMs):null,p95FrameMs:quantile(.95),p99FrameMs:quantile(.99),framesOver55Budget:gameOver55Budget,percentOver55Budget:gameFrames?round(100*gameOver55Budget/gameFrames):null};});
     return JSON.stringify({
-      format: "TEA-PERF/1", enabled, build, phase,
+      format: "TEA-PERF/2", enabled, build, phase,
       browser: navigator.userAgent, screen: { width: innerWidth, height: innerHeight, actualDpr },
       canvas: { width: document.querySelector("canvas")?.width, height: document.querySelector("canvas")?.height },
       support, capturedSeconds: round(clock()/1000), frames: frameCount,
       averageFps: total ? round(1000 * frameCount/total) : null,
       worstFrameMs: round(slowest), spikesRetained: spikes.length,
       worstSpikes: ranked,
-      pulls: pullStats,
+      worstGameplaySpikes: gameplayRanked,
+      pulls: gameplayPulls,
       recentEngineFrames: context.filter(e => e.type === "engine-frame").slice(-15),
       startup: startup.slice(-40),
       recentEvents: context.filter(e => !["raf-work","gl-work","engine-frame"].includes(e.type)).slice(-45)
