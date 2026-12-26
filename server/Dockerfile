@@ -15,7 +15,7 @@ RUN curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/downl
 
 # Copy the split PCK parts from the repo root and reassemble into TEA-Online.pck
 COPY TEA-Online.pck.part* /app/
-RUN cat /app/TEA-Online.pck.part0 /app/TEA-Online.pck.part1 /app/TEA-Online.pck.part2 /app/TEA-Online.pck.part3 > /app/TEA-Online.pck \
+RUN gzip -dc /app/TEA-Online.pck.part0 /app/TEA-Online.pck.part1 /app/TEA-Online.pck.part2 /app/TEA-Online.pck.part3 > /app/TEA-Online.pck \
     && rm -f /app/TEA-Online.pck.part*
 
 ENV PORT=10000
