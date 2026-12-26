@@ -2,6 +2,7 @@
 (() => {
   "use strict";
   const enabled = new URLSearchParams(location.search).get("perf") === "1";
+  const deep = new URLSearchParams(location.search).get("deep") === "1";
   const originalLog = console.log.bind(console);
   const events = [], spikes = [], recentFrames = [], startup = [];
   const MAX_EVENTS = 2200, MAX_SPIKES = 100;
@@ -82,7 +83,7 @@
       return true;
     } catch (_) { return false; }
   }
-  const support = {};
+  const support = {deepGLTiming:deep};
   if (enabled) {
     const raf = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = callback => raf(timestamp => {
@@ -93,9 +94,9 @@
       finally {
         glCalls = previous;
         const durationMs = clock() - start;
-        if (durationMs >= 8 || Object.values(counts).some(v => v.ms >= 2)) {
+        if (durationMs >= 12 || Object.values(counts).some(v => v.ms >= 2)) {
           const gl = Object.entries(counts).map(([name, v]) => ({
-            name, count: v.count, cpuMs: round(v.ms), maxMs: round(v.max)
+            name, count: v.count, cpuMs: round(v.ms), maxMs: round(v.max), ...(v.countOnly ? {countOnly:true} : {}), ...(v.variants ? {programVariants:[...v.variants]} : {})
           }));
           record("raf-work", { durationMs: round(durationMs), gl }, start);
         }
@@ -111,6 +112,17 @@
       "bufferData", "bufferSubData", "renderbufferStorage", "renderbufferStorageMultisample",
       "finish", "readPixels", "getBufferSubData", "clientWaitSync"
     ];
+    // Track program signatures without readbacks, queries, or shader source in reports.
+    const shaderTags=new WeakMap(), programTags=new WeakMap();
+    const untimed=new Set(["getUniformLocation","getActiveUniform","getActiveAttrib","getAttribLocation","texImage2D","texSubImage2D","texImage3D","texSubImage3D","bufferData","bufferSubData"]);
+    methods.push("shaderSource","attachShader");
+    function tagShader(src){
+      if(typeof src!=="string")return "unknown";
+      let h=2166136261;const step=Math.max(1,Math.floor(src.length/1024));
+      for(let i=0;i<src.length;i+=step)h=Math.imul(h^src.charCodeAt(i),16777619);
+      const defs=(src.slice(0,8192).match(/^\s*#define\s+[A-Z][A-Z0-9_]+/gm)||[]).slice(0,12).map(x=>x.trim().split(/\s+/).pop());
+      return (h>>>0).toString(16)+":"+src.length+":"+defs.join(",");
+    }
     const patched = new Set();
     for (const ctor of [window.WebGL2RenderingContext, window.WebGLRenderingContext]) {
       if (!ctor) continue;
@@ -122,6 +134,16 @@
         if (!key || typeof key.value !== "function" || patched.has(key.value)) continue;
         const fn = key.value;
         const wrapped = function (...args) {
+          if(name==="shaderSource"){
+            const result=fn.apply(this,args);if(args[0])shaderTags.set(args[0],tagShader(args[1]));return result;
+          }
+          if(name==="attachShader"){
+            const result=fn.apply(this,args);if(args[0]&&args[1]){let tags=programTags.get(args[0]);if(!tags){tags=new Set();programTags.set(args[0],tags);}tags.add(shaderTags.get(args[1])||"unknown");}return result;
+          }
+          if(!deep&&untimed.has(name)){
+            if(glCalls){const v=glCalls[name]||(glCalls[name]={count:0,ms:0,max:0,countOnly:true});v.count++;}
+            return fn.apply(this,args);
+          }
           const start = clock();
           try { return fn.apply(this, args); }
           finally {
@@ -129,6 +151,9 @@
             if (glCalls) {
               const v = glCalls[name] || (glCalls[name] = { count: 0, ms: 0, max: 0 });
               v.count++; v.ms += ms; v.max = Math.max(ms, v.max);
+              if(ms>=5&&(name==="getProgramParameter"||name==="linkProgram")&&args[0]){
+                const tags=programTags.get(args[0]);if(tags){v.variants=v.variants||new Set();for(const tag of tags)if(v.variants.size<16)v.variants.add(tag);}
+              }
             } else if (ms >= 2) {
               record("gl-work", { name, durationMs: round(ms) }, start);
             }
@@ -250,7 +275,7 @@
     const gameplayRanked = pullStats.flatMap(p=>spikes.filter(s=>s.pull===p.pull&&s.phase==="pull running").sort((a,b)=>b.gapMs-a.gapMs).slice(0,3)).map(({context: captured,...s})=>({...s,evidence:captured||evidenceFor(s,context)}));
     const gameplayPulls=pullStats.map(({gameHistogram,gameFrames,gameFrameMs,gameOver55Budget,...p})=>{const quantile=q=>{if(!gameFrames)return null;let sum=0;for(let i=0;i<gameHistogram.length;i++){sum+=gameHistogram[i];if(sum>=gameFrames*q)return i;}return 1000;};return {...p,gameFrames,gameplayFps:gameFrameMs?round(1000*gameFrames/gameFrameMs):null,p95FrameMs:quantile(.95),p99FrameMs:quantile(.99),framesOver55Budget:gameOver55Budget,percentOver55Budget:gameFrames?round(100*gameOver55Budget/gameFrames):null};});
     return JSON.stringify({
-      format: "TEA-PERF/2", enabled, build, phase,
+      format: "TEA-PERF/3", enabled, build, phase,
       browser: navigator.userAgent, screen: { width: innerWidth, height: innerHeight, actualDpr },
       canvas: { width: document.querySelector("canvas")?.width, height: document.querySelector("canvas")?.height },
       support, capturedSeconds: round(clock()/1000), frames: frameCount,
