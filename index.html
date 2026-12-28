@@ -83,12 +83,20 @@
   #party-server { font-size:12px; color:#9c99b0; padding-top:10px; }
   @media (max-height:600px) { .phase-card { padding:16px; max-height:calc(100vh - 42px); } .party-load-row { padding:5px 0; } }
 
+  #graphics-warning { width:min(490px,calc(100vw - 56px)); box-sizing:border-box; max-height:calc(100vh - 36px); overflow:auto; padding:24px; border:1px solid #b88e3d; border-radius:12px; background:#151722; color:#f2effa; line-height:1.5; box-shadow:0 16px 60px #000a; }
+  #graphics-warning::backdrop { background:rgba(0,0,0,.72); }
+  #graphics-title { color:#f7d489; font-size:23px; margin:0 0 12px; }
+  #graphics-warning p { margin:0 0 16px; }
+  #graphics-steps { padding-left:23px; margin:8px 0 16px; }
+  #graphics-steps li { margin:6px 0; }
+  #graphics-renderer { color:#aaa7bb; font-size:12px; overflow-wrap:anywhere; }
+  #graphics-continue { min-height:40px; font-size:14px; padding:8px 16px; }
 </style>
 </head>
 <body>
   <canvas id="canvas">Your browser does not support WebGL2 canvas.</canvas>
   <div id="invite-bar">
-    <span id="build-label" class="pill" style="cursor:default;opacity:0.75">build 44dcbdc50a</span>
+    <span id="build-label" class="pill" style="cursor:default;opacity:0.75">build 514943fb12</span>
     <button class="pill" id="copy-link" hidden>Copy Invite Link</button>
     <button class="pill" id="lag-report">Lag diagnostics</button>
     <button class="pill" id="go-full">Fullscreen</button>
@@ -100,6 +108,14 @@
     <div id="status-text">Loading configuration...</div>
     <div id="status-notice"></div>
   </div>
+  <dialog id="graphics-warning" aria-labelledby="graphics-title" aria-describedby="graphics-description">
+    <h2 id="graphics-title">Hardware acceleration warning</h2>
+    <p id="graphics-description">Your browser appears to be using software rendering instead of your GPU. This can cause severe FPS drops and stuttering.</p>
+    <strong>How to enable hardware acceleration</strong>
+    <ol id="graphics-steps"></ol>
+    <p id="graphics-renderer"></p>
+    <button id="graphics-continue" class="pill" type="button">Continue anyway</button>
+  </dialog>
   <div id="phase-loading" hidden aria-live="polite">
     <div class="phase-card">
       <div id="phase-title">Loading encounter</div>
@@ -115,7 +131,7 @@
       </section>
     </div>
   </div>
-  <script src="tea-perf.js?v=44dcbdc50a"></script>
+  <script src="tea-perf.js?v=514943fb12"></script>
   <script src="TEA-Online.js?v=edbd40d49247dd6f"></script>
   <script>
 /* TEA_ASSET_CACHE_BEGIN */
@@ -388,11 +404,11 @@ try {
   Object.defineProperty(window, 'devicePixelRatio', { get: () => _dpr });
 } catch (_e) {}
 const PCK_PARTS = ["TEA-Online.pck.part0", "TEA-Online.pck.part1", "TEA-Online.pck.part2", "TEA-Online.pck.part3"];
-const BUILD_HASH = "44dcbdc50a";
-const PCK_PART_VERSIONS = ["34bd8afba61dee0d","b6bb7e9fce65a253","4e1d4e77db257f98","b55c1fd56bb1ec7d"];
-const PCK_TOTAL = 59697010;
-const PCK_PART_SIZES = [65,15100022,31965175,12631748];
-const PCK_UNPACKED_SIZES = [4096,32305152,32301056,32091448];
+const BUILD_HASH = "514943fb12";
+const PCK_PART_VERSIONS = ["4de852d334ef5f53","b6bb7e9fce65a253","4e1d4e77db257f98","47b0fd299633ae0d"];
+const PCK_TOTAL = 59812453;
+const PCK_PART_SIZES = [65,15100022,31965175,12747191];
+const PCK_UNPACKED_SIZES = [4096,32305152,32301056,32495096];
 const WASM_TOTAL = 39514754;
 const WASM_VERSION = "fc74679e3b97f768";
 const perf = window.TEAPerf;
@@ -473,6 +489,59 @@ document.getElementById('go-full').onclick = () => {
   else document.exitFullscreen();
 };
 
+/* TEA_GRAPHICS_WARNING_BEGIN */
+function browserGraphicsSteps(ua) {
+  if (/Firefox\//i.test(ua)) return ['Open Firefox Settings > General.', 'Under Performance, uncheck Use recommended performance settings, then check Use hardware acceleration when available.', 'Restart Firefox and reopen TeaSim.'];
+  if (/Edg\//i.test(ua)) return ['Open Edge Settings > System and performance (edge://settings/system).', 'Turn on Use graphics acceleration when available.', 'Restart Edge and reopen TeaSim.'];
+  if (/Chrome\//i.test(ua) && !/OPR\//i.test(ua)) return ['Open Chrome Settings > System (chrome://settings/system).', 'Turn on Use graphics acceleration when available.', 'Click Relaunch, then reopen TeaSim.'];
+  return ['Open your browser settings and search for hardware acceleration or graphics acceleration.', 'Enable it if the setting is available.', 'Restart the browser and reopen TeaSim.'];
+}
+function inspectGraphics() {
+  const info = { status: 'unknown', renderer: '', vendor: '' };
+  let gl = null, canvas = null;
+  try {
+    canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+    if (!gl) { info.status = 'unavailable'; return info; }
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    const read = key => { try { return String(gl.getParameter(key) || '').slice(0, 240); } catch (_) { return ''; } };
+    info.renderer = (debug && read(debug.UNMASKED_RENDERER_WEBGL)) || read(gl.RENDERER);
+    info.vendor = (debug && read(debug.UNMASKED_VENDOR_WEBGL)) || read(gl.VENDOR);
+    // Only warn on explicit software-renderer signatures. Generic WebKit/ANGLE,
+    // hidden GPU strings and privacy protection are not evidence of a problem.
+    const signature = info.renderer + ' ' + info.vendor;
+    if (/swiftshader|llvmpipe|softpipe|lavapipe|swrast|software rasterizer|software renderer|microsoft basic (?:render|display) driver|\bWARP\b/i.test(signature)) info.status = 'software';
+    else if (debug && info.renderer && !/^(?:WebKit WebGL|ANGLE|WebGL|Mozilla)$/i.test(info.renderer)) info.status = 'renderer-reported';
+  } catch (_) { /* An unavailable diagnostic must not block startup. */ }
+  finally {
+    try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) {}
+    if (canvas) canvas.width = canvas.height = 0;
+  }
+  return info;
+}
+async function checkGraphicsBeforeLoading() {
+  const graphics = inspectGraphics();
+  window.TEAGraphicsInfo = graphics;
+  perf.mark('graphics renderer check', graphics);
+  if (graphics.status !== 'software') return;
+  const dialog = document.getElementById('graphics-warning');
+  const list = document.getElementById('graphics-steps');
+  const proceed = document.getElementById('graphics-continue');
+  const renderer = document.getElementById('graphics-renderer');
+  if (!dialog || !list || !proceed || !renderer || typeof dialog.showModal !== 'function') return;
+  renderer.textContent = graphics.renderer ? 'Detected renderer: ' + graphics.renderer : '';
+  for (const step of browserGraphicsSteps(navigator.userAgent)) {
+    const li = document.createElement('li'); li.textContent = step; list.appendChild(li);
+  }
+  document.getElementById('status-text').textContent = 'Waiting for graphics settings...';
+  await new Promise(resolve => {
+    dialog.addEventListener('close', resolve, { once: true });
+    proceed.addEventListener('click', () => dialog.close(), { once: true });
+    try { dialog.showModal(); proceed.focus(); } catch (_) { resolve(); }
+  });
+}
+/* TEA_GRAPHICS_WARNING_END */
 (async function () {
   const overlay = document.getElementById('status');
   const barFill = document.getElementById('bar-fill');
@@ -488,11 +557,14 @@ document.getElementById('go-full').onclick = () => {
 
   const missing = Engine.getMissingFeatures({ threads: false });
   if (missing.length !== 0) {
-    showError('Missing browser features: ' + missing.join(', '));
+    const noWebGL = missing.some(item => /WebGL2/i.test(item));
+    if (noWebGL) window.TEAGraphicsInfo = {status: 'unavailable', renderer: '', vendor: ''};
+    showError('Missing browser features: ' + missing.join(', ') + (noWebGL ? '. Graphics acceleration may be disabled. ' + browserGraphicsSteps(navigator.userAgent).join(' ') : ''));
     return;
   }
 
   try {
+    await checkGraphicsBeforeLoading();
     const engine = new Engine({
       args: perf.args,
       onPrint: perf.onPrint,
@@ -543,30 +615,30 @@ document.getElementById('go-full').onclick = () => {
       statusText.textContent=detail+"... "+mb(loaded)+" / "+mb(PCK_TOTAL)+" MiB";
     }
     statusText.textContent="Checking saved simulator assets...";
-    const results = await Promise.all(PCK_PARTS.map((part,i)=>
-      window.TEAAssets.load(part,(bytes,source)=>updatePart(i,bytes,source))
-    ));
-    const buffers = results.map(r=>r.blob);
-    if (buffers.reduce((sum,blob)=>sum+blob.size,0) !== PCK_TOTAL) throw new Error("PCK download size mismatch.");
-    const reused=results.reduce((sum,r)=>sum+(r.source==="cache"?r.blob.size:0),0);
-    console.info("[TEA cache] Simulator reused", (reused/1048576).toFixed(1), "MiB /", (PCK_TOTAL/1048576).toFixed(1), "MiB");
-    perf.timed("persistent asset cache summary",performance.now(),{reusedBytes:reused,downloadedBytes:PCK_TOTAL-reused});
-
-    statusText.textContent = 'Starting WebGL2 engine...';
-    barFill.style.width = '95%';
-    perf.phase('assemble PCK');
+    // TEA_PIPELINE_4114: overlap independent gzip streams with cache reads and network.
+    if (typeof DecompressionStream !== 'function') throw new Error('Update your browser to unpack simulator assets.');
     const packStart = performance.now();
-    if (typeof DecompressionStream !== 'function') throw new Error("This browser cannot decompress the simulator. Please update your browser.");
-    statusText.textContent = 'Unpacking simulator assets...';
-    const unpacked=[];
-    for (let i=0;i<buffers.length;i++){
+    const unpacked = new Array(PCK_PARTS.length);
+    let pending = 0, completed = 0;
+    const results = await Promise.all(PCK_PARTS.map(async (part,i) => {
+      const result = await window.TEAAssets.load(part,(bytes,source)=>updatePart(i,bytes,source));
+      if(result.blob.size !== PCK_PART_SIZES[i]) throw new Error('Asset size mismatch: '+part);
+      if (++pending === PCK_PARTS.length) statusText.textContent='Unpacking simulator assets...';
       const start=performance.now();
-      const decoded=await new Response(buffers[i].stream().pipeThrough(new DecompressionStream('gzip'))).blob();
-      if(decoded.size!==PCK_UNPACKED_SIZES[i])throw new Error("Unpacked asset size mismatch: "+PCK_PARTS[i]);
-      unpacked.push(decoded);
-      perf.timed('asset decompression',start,{file:PCK_PARTS[i],bytes:decoded.size});
-      barFill.style.width=(95+3*(i+1)/buffers.length).toFixed(1)+'%';
-    }
+      const decoded=await new Response(result.blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+      if(decoded.size!==PCK_UNPACKED_SIZES[i])throw new Error('Unpacked asset size mismatch: '+part);
+      unpacked[i]=decoded;
+      perf.timed('asset decompression',start,{file:part,bytes:decoded.size});
+      completed++;
+      if(pending===PCK_PARTS.length)barFill.style.width=(95+3*completed/PCK_PARTS.length).toFixed(1)+'%';
+      return result;
+    }));
+    const buffers = results.map(r=>r.blob);
+    if (buffers.reduce((sum,blob)=>sum+blob.size,0) !== PCK_TOTAL) throw new Error('PCK download size mismatch.');
+    const reused=results.reduce((sum,r)=>sum+(r.source==='cache'?r.blob.size:0),0);
+    perf.timed('persistent asset cache summary',performance.now(),{reusedBytes:reused,downloadedBytes:PCK_TOTAL-reused});
+    statusText.textContent='Starting WebGL2 engine...';
+    perf.phase('assemble PCK');
     const fullPck = new Blob(unpacked,{type:'application/octet-stream'});
     if(fullPck.size!==PCK_UNPACKED_SIZES.reduce((a,b)=>a+b,0))throw new Error("Unpacked PCK size mismatch");
     buffers.length=0; results.length=0; unpacked.length=0;

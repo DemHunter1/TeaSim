@@ -278,6 +278,7 @@
       format: "TEA-PERF/3", enabled, build, phase,
       browser: navigator.userAgent, screen: { width: innerWidth, height: innerHeight, actualDpr },
       canvas: { width: document.querySelector("canvas")?.width, height: document.querySelector("canvas")?.height },
+      graphics: window.TEAGraphicsInfo || null,
       support, capturedSeconds: round(clock()/1000), frames: frameCount,
       averageFps: total ? round(1000 * frameCount/total) : null,
       worstFrameMs: round(slowest), spikesRetained: spikes.length,
