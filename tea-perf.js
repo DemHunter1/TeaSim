@@ -64,6 +64,10 @@
       setPhase("pull running");
       if (activePull) activePull.readyMs=round(clock());
       record("pull-start", { detail: clean(line) });
+    } else if (/^PERF_LOBBY\s/.test(line)) {
+      if (activePull && activePull.endMs === null) { activePull.endMs=round(clock()); record("pull-abandoned",{pull:activePull.pull}); }
+      activePull=null;
+      setPhase("lobby ready");
     } else if (/^FINISH\s/.test(line)) {
       setPhase("pull finished");
       if (activePull) activePull.endMs=round(clock());
