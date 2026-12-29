@@ -277,12 +277,13 @@
     const ranked = spikes.slice().sort((a,b) => b.gapMs-a.gapMs).slice(0, 15)
       .map(({context: captured, ...spike}) => ({...spike, evidence: captured || evidenceFor(spike, context)}));
     const gameplayRanked = pullStats.flatMap(p=>spikes.filter(s=>s.pull===p.pull&&s.phase==="pull running").sort((a,b)=>b.gapMs-a.gapMs).slice(0,3)).map(({context: captured,...s})=>({...s,evidence:captured||evidenceFor(s,context)}));
-    const gameplayPulls=pullStats.map(({gameHistogram,gameFrames,gameFrameMs,gameOver55Budget,...p})=>{const quantile=q=>{if(!gameFrames)return null;let sum=0;for(let i=0;i<gameHistogram.length;i++){sum+=gameHistogram[i];if(sum>=gameFrames*q)return i;}return 1000;};return {...p,gameFrames,gameplayFps:gameFrameMs?round(1000*gameFrames/gameFrameMs):null,p95FrameMs:quantile(.95),p99FrameMs:quantile(.99),framesOver55Budget:gameOver55Budget,percentOver55Budget:gameFrames?round(100*gameOver55Budget/gameFrames):null};});
+    const gameplayPulls=pullStats.map(({gameHistogram,gameFrames,gameFrameMs,gameOver55Budget,...p})=>{const quantile=q=>{if(!gameFrames)return null;let sum=0;for(let i=0;i<gameHistogram.length;i++){sum+=gameHistogram[i];if(sum>=gameFrames*q)return i;}return 1000;};return {...p,loadDurationMs:p.readyMs===null?null:round(p.readyMs-p.loadMs),gameFrames,gameplayFps:gameFrameMs?round(1000*gameFrames/gameFrameMs):null,p95FrameMs:quantile(.95),p99FrameMs:quantile(.99),framesOver55Budget:gameOver55Budget,percentOver55Budget:gameFrames?round(100*gameOver55Budget/gameFrames):null};});
     return JSON.stringify({
       format: "TEA-PERF/3", enabled, build, phase,
       browser: navigator.userAgent, screen: { width: innerWidth, height: innerHeight, actualDpr },
       canvas: { width: document.querySelector("canvas")?.width, height: document.querySelector("canvas")?.height },
       graphics: window.TEAGraphicsInfo || null,
+      sceneOnDemand: !!window.TEASceneOnDemand,
       support, capturedSeconds: round(clock()/1000), frames: frameCount,
       averageFps: total ? round(1000 * frameCount/total) : null,
       worstFrameMs: round(slowest), spikesRetained: spikes.length,
