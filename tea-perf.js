@@ -100,7 +100,7 @@
         const durationMs = clock() - start;
         if (durationMs >= 12 || Object.values(counts).some(v => v.ms >= 2)) {
           const gl = Object.entries(counts).map(([name, v]) => ({
-            name, count: v.count, cpuMs: round(v.ms), maxMs: round(v.max), ...(v.countOnly ? {countOnly:true} : {}), ...(v.variants ? {programVariants:[...v.variants]} : {})
+            name, count: v.count, cpuMs: round(v.ms), maxMs: round(v.max), ...(v.countOnly ? {countOnly:true} : {}), ...(v.variants ? {programVariants:[...v.variants]} : {}), ...(v.texSizes ? {texSizes:v.texSizes} : {})
           }));
           record("raf-work", { durationMs: round(durationMs), gl }, start);
         }
@@ -145,7 +145,7 @@
             const result=fn.apply(this,args);if(args[0]&&args[1]){let tags=programTags.get(args[0]);if(!tags){tags=new Set();programTags.set(args[0],tags);}tags.add(shaderTags.get(args[1])||"unknown");}return result;
           }
           if(!deep&&untimed.has(name)){
-            if(glCalls){const v=glCalls[name]||(glCalls[name]={count:0,ms:0,max:0,countOnly:true});v.count++;}
+            if(glCalls){const v=glCalls[name]||(glCalls[name]={count:0,ms:0,max:0,countOnly:true});v.count++;if(name==="texImage2D"){const ts=v.texSizes||(v.texSizes={});const k=args.length>=9?args[3]+"x"+args[4]:(args[5]?(args[5].width||args[5].videoWidth||"?")+"x"+(args[5].height||args[5].videoHeight||"?"):"other");ts[k]=(ts[k]||0)+1;}}
             return fn.apply(this,args);
           }
           const start = clock();
